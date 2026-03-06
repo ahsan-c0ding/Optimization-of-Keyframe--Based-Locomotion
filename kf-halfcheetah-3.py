@@ -2,17 +2,14 @@ import gymnasium as gym
 import numpy as np
 import random
 import matplotlib.pyplot as plt
-from multiprocessing import Pool, cpu_count
+from multiprocessing import Pool, cpu_count #used for parallel processing, decreases runtime significantly
 
-############################################################
 # PARAMETERS
-############################################################
-
 POP_SIZE = 50
-GENERATIONS = 200
-K = 5   # Must match the seed keyframes below
+GENERATIONS = 200   #did some sample testing with 30 - 50 generations before running for 200
+K = 5   # must match the seed keyframes from given sample keyframes
 
-TOURNAMENT_SIZE = 5
+TOURNAMENT_SIZE = 5 #for parent tournament
 MUTATION_RATE = 0.15
 
 TORQUE_MIN = -1.0
@@ -21,14 +18,12 @@ TORQUE_MAX = 1.0
 DURATION_MIN = 5
 DURATION_MAX = 60
      
-ELITE_SIZE = 5
+ELITE_SIZE = 5  #for survival of the fittest
 N_EVALS = 3
 N_WORKERS = cpu_count()
 
-############################################################
-# SEED KEYFRAMES (from assignment starter code kf-halfcheetah.py)
-# These serve as the "known decent solution" to bootstrap from.
-############################################################
+
+# GIVEN SAMPLE SEED KEYFRAMES 
 
 SEED_KEYFRAMES = [
     np.array([-0.10,  0.05, -0.08,  0.12, -0.06,  0.03, 25]),
@@ -39,13 +34,9 @@ SEED_KEYFRAMES = [
 ]
 
 
-############################################################
-# INITIALIZATION
-# Strategy: half the population = mutated copies of seed,
-#           half = fully random. This gives a good starting
-#           point while preserving diversity.
-############################################################
 
+# INITIALIZATION
+# Strategy: half the population = mutated copies of seed, half = fully random. This gives a good starting point while preserving diversity.
 def random_individual():
     return [
         np.append(np.random.uniform(TORQUE_MIN, TORQUE_MAX, 6),
@@ -55,10 +46,9 @@ def random_individual():
 
 
 def seed_individual(noise_std=0.2):
-    """
-    Create a mutated copy of the seed keyframes.
-    noise_std controls how far each copy drifts from the seed.
-    """
+
+    # create a mutated copy of the seed keyframes, noise_std controls how far each copy drifts from the seed.
+   
     individual = []
     for kf in SEED_KEYFRAMES:
         new_kf = kf.copy().astype(float)
@@ -86,10 +76,8 @@ def initialize_population():
     return seeded + random_inds
 
 
-############################################################
-# FITNESS
-############################################################
 
+# FITNESS EVALUATION
 def evaluate_individual(individual):
     rewards = []
     env = gym.make("HalfCheetah-v5")
@@ -118,10 +106,8 @@ def evaluate_population(population):
         return pool.map(evaluate_individual, population)
 
 
-############################################################
-# SELECTION
-############################################################
 
+# SELECTION TECHINQUES
 def tournament_selection(population, fitness):
     candidates = random.sample(range(len(population)), TOURNAMENT_SIZE)
     best = max(candidates, key=lambda c: fitness[c])
@@ -142,21 +128,13 @@ def roulette_selection(population, fitness):
     return population[-1]
 
 
-############################################################
+
 # CROSSOVER
-#
-# TWO crossover operators:
-#
-# 1. keyframe_crossover (original): single split point at the
-#    keyframe level. Fast but destroys timing relationships
-#    as discussed — included for comparison.
-#
-# 2. uniform_crossover (recommended): for every individual
-#    torque and duration value, randomly choose which parent
-#    it comes from. This preserves per-joint relationships
-#    better than splicing whole keyframe halves, since each
-#    joint's torque pattern stays more coherent.
-############################################################
+
+# 1. keyframe_crossover (original): single split point at the keyframe level. Fast but destroys timing relationships as discussed, included for comparison.
+
+# 2. uniform_crossover (modified): for every individual torque and duration value, randomly choose which parent it comes from. 
+# This should perserve per-joint relationships better than splicing whole keyframe halves, since each joint's torque pattern stays more coherent.
 
 def keyframe_crossover(parent1, parent2):
     """Single-point crossover at keyframe boundary."""
@@ -166,10 +144,8 @@ def keyframe_crossover(parent1, parent2):
 
 def uniform_crossover(parent1, parent2):
     """
-    Uniform crossover at the individual parameter level.
-    For each value in each keyframe, flip a coin to decide
-    which parent contributes it. Produces children that are
-    genuine blends rather than half-A-half-B splits.
+    Uniform crossover at the individual parameter level. For each value in each keyframe, flip a coin to decide
+    which parent contributes it. Produces children that are genuine blends rather than half-A-half-B splits.
     """
     child1, child2 = [], []
     for kf1, kf2 in zip(parent1, parent2):
@@ -183,10 +159,7 @@ def uniform_crossover(parent1, parent2):
     return child1, child2
 
 
-############################################################
-# MUTATION — adaptive decay
-############################################################
-
+# MUTATION (decays over time such that later generation have lesser effect to global fitness)
 def mutate(individual, generation, max_generations):
     progress = generation / max_generations
     noise_std = 0.5 * (1.0 - 0.8 * progress)
@@ -203,11 +176,9 @@ def mutate(individual, generation, max_generations):
     return individual
 
 
-############################################################
-# SURVIVOR SELECTION
-############################################################
 
-def elitism_survival(old_pop, old_fit, children, child_fitness, hall_of_fame):
+# SURVIVOR SELECTION
+def elitism_survival(old_pop, old_fit, children, child_fitness, hall_of_fame): #survival of the fittest
     new_pop = [hall_of_fame]
     sorted_parents = np.argsort(old_fit)[::-1]
     for i in sorted_parents[:ELITE_SIZE - 1]:
@@ -235,10 +206,8 @@ def truncation_survival(old_pop, old_fit, children, child_fitness, hall_of_fame)
     return new_pop
 
 
-############################################################
-# CHILD GENERATION
-############################################################
 
+# CHILD GENERATION
 def generate_children(population, fitness, parent_method, crossover_method,
                       generation, max_generations):
     children = []
@@ -255,10 +224,8 @@ def generate_children(population, fitness, parent_method, crossover_method,
     return children
 
 
-############################################################
-# EVOLUTIONARY ALGORITHM
-############################################################
 
+# EVOLUTIONARY ALGORITHM
 def evolutionary_algorithm(parent_method="tournament", survival_method="elitism",
                             crossover_method="uniform"):
 
@@ -302,10 +269,8 @@ def evolutionary_algorithm(parent_method="tournament", survival_method="elitism"
     return hall_of_fame, running_best, gen_best_log
 
 
-############################################################
-# SAVE / PLOT
-############################################################
 
+# PLOTTING AND SAVING DATA
 def save_keyframes(individual, path="best_keyframes_FINAL.txt"):
     with open(path, "w") as f:
         f.write(str(K) + "\n")
@@ -335,19 +300,15 @@ def plot_rewards(results):
     plt.show()
 
 
-############################################################
-# MAIN
-############################################################
-
 if __name__ == "__main__":
 
-    # All 4 required combinations + uniform crossover variants for comparison
+    # all 4 combinations + both crossover variants for comparison
     experiments = [
         ("tournament", "elitism",    "uniform"),
         ("tournament", "truncation", "uniform"),
         ("roulette",   "elitism",    "uniform"),
         ("roulette",   "truncation", "uniform"),
-        # Keyframe crossover variants kept for the comparison report removed for final 200 generation training
+        # Keyframe crossover variants kept for the comparison report, removed for final 200 generation training
         #("tournament", "elitism",    "keyframe"),
         #("roulette",   "elitism",    "keyframe"),
     ]
